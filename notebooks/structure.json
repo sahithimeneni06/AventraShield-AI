@@ -1,0 +1,167 @@
+{
+  "notebooks\\1_data_ingestion.py": {
+    "functions": [],
+    "classes": []
+  },
+  "notebooks\\2_self_refinement.py": {
+    "functions": [
+      "v2_exact_overlap_rate",
+      "ingest_dataset",
+      "clean_distribution",
+      "calculate_near_duplicate_rate",
+      "v2_identifier_overlap",
+      "date_fidelity",
+      "calculate_unique_combination_risk",
+      "v2_distribution_similarity",
+      "safe_distribution_similarity",
+      "safe_nn_distance",
+      "is_placeholder",
+      "safe_sample",
+      "v2_quasi_identifier_risk",
+      "normalize_privacy_value",
+      "column_overlap_rates",
+      "v2_relationship_score",
+      "distribution_similarity",
+      "sample_from_distribution",
+      "calculate_exact_row_overlap",
+      "exact_row_overlap_rate",
+      "categorical_fidelity",
+      "categorical_privacy_similarity",
+      "calculate_relationship_score",
+      "relationship_distribution",
+      "basic_distribution_score",
+      "distribution_fidelity",
+      "add_weak_region"
+    ],
+    "classes": []
+  },
+  "notebooks\\3_dataset_understanding.py": {
+    "functions": [
+      "find_inconsistent_categories",
+      "is_boolean",
+      "unique_statistics",
+      "analyze_missing_values",
+      "generate_dataset_summary",
+      "detect_strong_correlations",
+      "get_category_frequencies",
+      "calculate_distribution_concentration",
+      "detect_rare_categories",
+      "create_categorical_relationship_matrix",
+      "classify_numeric",
+      "classify_missing_severity",
+      "severity",
+      "plot_correlation_heatmap",
+      "generate_final_summary",
+      "is_date_column",
+      "analyze_categorical_columns",
+      "analyze_unique_values",
+      "plot_categorical_distribution",
+      "detect_iqr_outliers",
+      "calculate_datetime_validity_score",
+      "detect_empty_columns",
+      "analyze_categorical_relationships",
+      "analyze_datetime_columns",
+      "duplicate_recommendation",
+      "analyze_numerical_correlations",
+      "classify_features",
+      "add_recommendations",
+      "get_quality_grade",
+      "calculate_normalized_entropy",
+      "classify_cardinality",
+      "detect_identifier",
+      "is_text_column",
+      "detect_cardinality",
+      "detect_constant_columns",
+      "plot_all_categorical_distributions",
+      "cramers_v",
+      "calculate_column_quality_score",
+      "analyze_categorical_distributions",
+      "analyze_numerical_columns",
+      "detect_zscore_outliers",
+      "top_frequencies",
+      "recommend_missing_action",
+      "analyze_numerical_distributions",
+      "detect_dominant_categories",
+      "interpret_entropy",
+      "get_iqr_outlier_values",
+      "calculate_completeness_score",
+      "plot_outlier_boxplots",
+      "analyze_duplicates",
+      "interpret_cramers_v",
+      "is_category",
+      "detailed_category_distribution",
+      "create_outlier_summary",
+      "calculate_categorical_entropy",
+      "plot_numerical_distributions",
+      "missing_statistics",
+      "calculate_uniqueness_score",
+      "classify_time_of_day",
+      "is_identifier",
+      "calculate_categorical_consistency_score"
+    ],
+    "classes": []
+  },
+  "notebooks\\4_pii_detection.py": {
+    "functions": [
+      "scan_cell_with_presidio",
+      "assign_fusion_risk",
+      "calculate_pii_coverage",
+      "presidio_results_to_dataframe",
+      "fuse_presidio_schema_evidence",
+      "get_risk_from_category",
+      "determine_detection_status",
+      "transformation_reason",
+      "normalize_column_name",
+      "risk_explanation",
+      "mask_detected_value",
+      "convert_presidio_results",
+      "analyze_text_with_presidio",
+      "recommend_transformation",
+      "classify_information_type"
+    ],
+    "classes": []
+  },
+  "notebooks\\5_data_anonymization.py": {
+    "functions": [
+      "anonymize_text_with_presidio",
+      "anonymize_cell",
+      "get_operator_for_entity",
+      "create_entity_operators",
+      "get_identifier_prefix"
+    ],
+    "classes": []
+  },
+  "notebooks\\6_synthetic_generation.py": {
+    "functions": [
+      "as_list",
+      "detect_refinement_type",
+      "route_synthetic_model",
+      "targeted_regenerate_column",
+      "prepare_privacy_datetime",
+      "select_refinement_strategy",
+      "generate_synthetic_times",
+      "refine_synthetic_column",
+      "generate_synthetic_dates",
+      "create_synthetic_model",
+      "safe_score",
+      "get_identifier_prefix"
+    ],
+    "classes": []
+  },
+  "notebooks\\7_privacy_validation.py": {
+    "functions": [
+      "get_existing_metric",
+      "build_presidio_summary",
+      "scan_dataframe_with_presidio"
+    ],
+    "classes": []
+  },
+  "notebooks\\8_quality_validation.py": {
+    "functions": [
+      "correlation_ratio",
+      "safe_float",
+      "cramers_v"
+    ],
+    "classes": []
+  }
+}

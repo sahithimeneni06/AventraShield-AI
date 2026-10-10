@@ -1,0 +1,298 @@
+{
+  "file_name": "AAPL.csv",
+  "file_path": "C:\\Users\\menen\\Desktop\\Aventra Shield\\geneda-ai\\training_corpus\\raw\\AAPL.csv",
+  "file_size_bytes": 1084653,
+  "file_size_mb": 1.0344,
+  "file_sha256": "0e2a15eddb1af2dabd0e544ceb6466cde12c0a8ea1e98da4c5b711d753e0f11a",
+  "row_count": 9909,
+  "column_count": 7,
+  "memory_usage_mb": 1.0869,
+  "columns": {
+    "Date": {
+      "name": "Date",
+      "pandas_dtype": "object",
+      "missing_count": 0,
+      "missing_percentage": 0.0,
+      "unique_count": 9909
+    },
+    "Open": {
+      "name": "Open",
+      "pandas_dtype": "float64",
+      "missing_count": 0,
+      "missing_percentage": 0.0,
+      "unique_count": 5280
+    },
+    "High": {
+      "name": "High",
+      "pandas_dtype": "float64",
+      "missing_count": 0,
+      "missing_percentage": 0.0,
+      "unique_count": 5220
+    },
+    "Low": {
+      "name": "Low",
+      "pandas_dtype": "float64",
+      "missing_count": 0,
+      "missing_percentage": 0.0,
+      "unique_count": 5197
+    },
+    "Close": {
+      "name": "Close",
+      "pandas_dtype": "float64",
+      "missing_count": 0,
+      "missing_percentage": 0.0,
+      "unique_count": 5387
+    },
+    "Adj Close": {
+      "name": "Adj Close",
+      "pandas_dtype": "float64",
+      "missing_count": 0,
+      "missing_percentage": 0.0,
+      "unique_count": 6915
+    },
+    "Volume": {
+      "name": "Volume",
+      "pandas_dtype": "int64",
+      "missing_count": 0,
+      "missing_percentage": 0.0,
+      "unique_count": 9350
+    }
+  },
+  "missing_summary": {
+    "total_missing": 0,
+    "by_column": {
+      "Date": {
+        "count": 0,
+        "percentage": 0.0
+      },
+      "Open": {
+        "count": 0,
+        "percentage": 0.0
+      },
+      "High": {
+        "count": 0,
+        "percentage": 0.0
+      },
+      "Low": {
+        "count": 0,
+        "percentage": 0.0
+      },
+      "Close": {
+        "count": 0,
+        "percentage": 0.0
+      },
+      "Adj Close": {
+        "count": 0,
+        "percentage": 0.0
+      },
+      "Volume": {
+        "count": 0,
+        "percentage": 0.0
+      }
+    }
+  },
+  "duplicate_summary": {
+    "exact_row_duplicates": 0
+  },
+  "temporal_audit": {
+    "date_column": "Date",
+    "min_date": "1980-12-12",
+    "max_date": "2020-04-01",
+    "total_span_days": 14355,
+    "invalid_date_count": 0,
+    "duplicate_dates_count": 0,
+    "is_chronologically_sorted": true,
+    "is_strictly_increasing": true
+  },
+  "numerical_stats": {
+    "Open": {
+      "min": 0.1986607164144516,
+      "max": 324.739990234375,
+      "mean": 32.60684885211399,
+      "median": 1.729285717010498,
+      "std": 58.41575929020507,
+      "skewness": 2.172135246793575,
+      "kurtosis": 4.457442702385871,
+      "quantiles": {
+        "p01": 0.2723214328289032,
+        "p05": 0.3892857193946839,
+        "p25": 1.0714285373687744,
+        "p50": 1.729285717010498,
+        "p75": 35.79999923706055,
+        "p95": 172.44799499511723,
+        "p99": 247.23520446777346
+      },
+      "zero_count": 0,
+      "negative_count": 0,
+      "infinite_count": 0
+    },
+    "High": {
+      "min": 0.1986607164144516,
+      "max": 327.8500061035156,
+      "mean": 32.93607873112814,
+      "median": 1.7589285373687744,
+      "std": 59.00157611313597,
+      "skewness": 2.1787787434092296,
+      "kurtosis": 4.504952345721589,
+      "quantiles": {
+        "p01": 0.2723214328289032,
+        "p05": 0.3950892984867096,
+        "p25": 1.0892857313156128,
+        "p50": 1.7589285373687744,
+        "p75": 36.26571273803711,
+        "p95": 173.9799987792969,
+        "p99": 251.68360168457045
+      },
+      "zero_count": 0,
+      "negative_count": 0,
+      "infinite_count": 0
+    },
+    "Low": {
+      "min": 0.1964285671710968,
+      "max": 323.3500061035156,
+      "mean": 32.2775595198487,
+      "median": 1.6964285373687744,
+      "std": 57.88303658974904,
+      "skewness": 2.1714943447614603,
+      "kurtosis": 4.448995650654387,
+      "quantiles": {
+        "p01": 0.2700892984867096,
+        "p05": 0.3861607015132904,
+        "p25": 1.0485714673995972,
+        "p50": 1.6964285373687744,
+        "p75": 35.32857131958008,
+        "p95": 171.0759948730469,
+        "p99": 242.5092065429688
+      },
+      "zero_count": 0,
+      "negative_count": 0,
+      "infinite_count": 0
+    },
+    "Close": {
+      "min": 0.1964285671710968,
+      "max": 327.20001220703125,
+      "mean": 32.618030149898296,
+      "median": 1.7321428060531616,
+      "std": 58.47189929510915,
+      "skewness": 2.176943847728235,
+      "kurtosis": 4.491160192534579,
+      "quantiles": {
+        "p01": 0.2700892984867096,
+        "p05": 0.3883928656578064,
+        "p25": 1.0714285373687744,
+        "p50": 1.7321428060531616,
+        "p75": 35.76142883300781,
+        "p95": 172.43599853515624,
+        "p99": 246.66279846191406
+      },
+      "zero_count": 0,
+      "negative_count": 0,
+      "infinite_count": 0
+    },
+    "Adj Close": {
+      "min": 0.1556382328271865,
+      "max": 327.20001220703125,
+      "mean": 30.576569959695735,
+      "median": 1.4661540985107422,
+      "std": 56.746274517681734,
+      "skewness": 2.3228177960828464,
+      "kurtosis": 5.312112999014481,
+      "quantiles": {
+        "p01": 0.2140024155378341,
+        "p05": 0.3077392578125,
+        "p25": 0.9176430702209472,
+        "p50": 1.4661540985107422,
+        "p75": 31.04237365722656,
+        "p95": 168.016796875,
+        "p99": 246.57799865722666
+      },
+      "zero_count": 0,
+      "negative_count": 0,
+      "infinite_count": 0
+    },
+    "Volume": {
+      "min": 347200.0,
+      "max": 1855410200.0,
+      "mean": 85829159.2996266,
+      "median": 57664900.0,
+      "std": 85971948.76135485,
+      "skewness": 3.487594170734443,
+      "kurtosis": 29.379449105948694,
+      "quantiles": {
+        "p01": 5379136.0,
+        "p05": 15154720.000000004,
+        "p25": 33042300.0,
+        "p50": 57664900.0,
+        "p75": 106999200.0,
+        "p95": 248397800.0000001,
+        "p99": 425009648.00000006
+      },
+      "zero_count": 0,
+      "negative_count": 0,
+      "infinite_count": 0
+    }
+  },
+  "ohlc_audit": {
+    "has_standard_ohlc": true,
+    "detected_columns": {
+      "open": "Open",
+      "high": "High",
+      "low": "Low",
+      "close": "Close",
+      "volume": "Volume"
+    },
+    "total_constraint_violations": 0,
+    "violations": {
+      "low_greater_than_open": 0,
+      "low_greater_than_close": 0,
+      "high_less_than_open": 0,
+      "high_less_than_close": 0,
+      "low_greater_than_high": 0,
+      "non_positive_prices": 0,
+      "negative_volume": 0
+    },
+    "validity_percentage": 100.0
+  },
+  "derived_financial_metrics": {
+    "daily_return": {
+      "mean": 0.0010413342361726057,
+      "median": 0.0,
+      "std": 0.028737743712088676,
+      "min": -0.5186915800387978,
+      "max": 0.3322784850238665,
+      "skewness": -0.38369269091065233,
+      "kurtosis": 18.00895894716334
+    },
+    "log_return": {
+      "mean": 0.0006208253271969107,
+      "std": 0.029191470877027694,
+      "min": -0.7312470086203977,
+      "max": 0.28689062310625746
+    },
+    "intraday_hl_spread_pct": {
+      "mean": 0.0318807138183159,
+      "median": 0.02721648855307653,
+      "max": 0.32941177948948486
+    },
+    "intraday_oc_spread_pct": {
+      "mean": 0.016272941754967542,
+      "median": 0.011211053979638919,
+      "max": 0.24352328882092183
+    },
+    "annualized_20d_volatility": {
+      "mean": 0.4083544015159072,
+      "median": 0.37175093912827895,
+      "min": 0.07226983363964028,
+      "max": 2.728198543265036,
+      "latest": 1.0217101084019962
+    },
+    "volume_change": {
+      "mean": 0.13627764611274096,
+      "median": -0.02219430049697607,
+      "std": 1.5519441692608222
+    }
+  },
+  "quality_concerns": [
+    "Extreme single-day return jumps detected (Min: -51.87%, Max: 33.23%). Check for stock splits or market anomalies."
+  ]
+}

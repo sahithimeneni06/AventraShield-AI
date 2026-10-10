@@ -1,0 +1,4 @@
+id,patient_name,appointment_date,status
+1,John Doe,2023-01-01,Completed
+2,Jane Smith,2023-01-02,No Show
+3,Alice Johnson,2023-01-03,Completed

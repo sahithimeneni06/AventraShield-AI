@@ -1,0 +1,46 @@
+{
+  "dataset_name": "AAPL.csv",
+  "total_raw_rows": 9909,
+  "split_ratios": {
+    "train": 0.7,
+    "val": 0.15,
+    "test": 0.15
+  },
+  "split_metadata": {
+    "total_rows": 9909,
+    "train": {
+      "rows": 6936,
+      "pct": 70.0,
+      "start_date": "1980-12-12",
+      "end_date": "2008-06-10"
+    },
+    "validation": {
+      "rows": 1486,
+      "pct": 15.0,
+      "start_date": "2008-06-11",
+      "end_date": "2014-05-06"
+    },
+    "test": {
+      "rows": 1487,
+      "pct": 15.01,
+      "start_date": "2014-05-07",
+      "end_date": "2020-04-01"
+    },
+    "leakage_test_passed": true
+  },
+  "window_parameters": {
+    "context_size": 20,
+    "target_size": 5,
+    "stride_train": 1,
+    "stride_eval": 5
+  },
+  "example_counts": {
+    "train_examples": 6912,
+    "val_examples": 293,
+    "test_examples": 293
+  },
+  "reconstruction_error": {
+    "mean_relative_error": 4.942963534067001e-05,
+    "max_relative_error": 0.00011244274126578442
+  }
+}

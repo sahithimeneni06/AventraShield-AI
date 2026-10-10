@@ -1,0 +1,145 @@
+import os
+import sys
+import time
+import json
+import uuid
+import logging
+import threading
+from flask import current_app
+from .project_service import update_project_state, update_job_status
+from geneda.validation.privacy import evaluate_privacy
+from concurrent.futures import TimeoutError
+
+logger = logging.getLogger(__name__)
+
+def _background_privacy_task(app_config, job_id, project_id):
+    base_dir = app_config['DATA_DIR']
+    
+    def local_log(msg):
+        print(f"[PRIVACY JOB {job_id}] {msg}", flush=True)
+        
+    def local_update_job(status, progress, message=None, err=None):
+        job_dir = os.path.join(base_dir, project_id, 'jobs')
+        os.makedirs(job_dir, exist_ok=True)
+        job_path = os.path.join(job_dir, f'{job_id}.json')
+        job_data = {"job_id": job_id, "project_id": project_id, "type": "privacy"}
+        if os.path.exists(job_path):
+            try:
+                with open(job_path, 'r') as f:
+                    job_data = json.load(f)
+            except: pass
+        job_data["status"] = status
+        job_data["progress"] = progress
+        if message is not None: job_data["message"] = message
+        if err is not None: job_data["error"] = err
+        with open(job_path, 'w') as f:
+            json.dump(job_data, f, indent=2)
+
+    try:
+        local_log("PRIVACY VALIDATION JOB STARTED")
+        local_update_job("running", 10, "Loading datasets for privacy evaluation...")
+        
+        import pandas as pd
+        real_path = os.path.join(base_dir, project_id, 'processed', 'real_dataset.csv')
+        if not os.path.exists(real_path):
+            raise ValueError("Real dataset not found")
+        real_df = pd.read_csv(real_path)
+        
+        synth_path = os.path.join(base_dir, project_id, 'synthetic', 'initial_synthetic.csv')
+        if not os.path.exists(synth_path):
+            synth_path = os.path.join(base_dir, project_id, 'synthetic', 'refined_synthetic_dataset.csv')
+            if not os.path.exists(synth_path):
+                raise ValueError("Synthetic dataset not found")
+                
+        synth_df = pd.read_csv(synth_path)
+        
+        local_update_job("running", 45, "Calculating exact row overlap and privacy risks...")
+        local_log("Calculating privacy metrics")
+        
+        privacy_metrics = evaluate_privacy(real_df, synth_df)
+        
+        local_update_job("running", 85, "Generating privacy report...")
+        
+        reports_dir = os.path.join(base_dir, project_id, 'reports')
+        os.makedirs(reports_dir, exist_ok=True)
+        report_path = os.path.join(reports_dir, 'privacy_validation_report.json')
+        with open(report_path, 'w') as f:
+            json.dump(privacy_metrics, f, indent=2)
+            
+        md_path = os.path.join(base_dir, project_id, 'project.json')
+        if os.path.exists(md_path):
+            with open(md_path, 'r') as f:
+                md = json.load(f)
+            md['state'] = "PRIVACY_VALIDATED"
+            with open(md_path, 'w') as f:
+                json.dump(md, f, indent=2)
+        
+        local_update_job("completed", 100, "Privacy validation completed successfully.")
+        local_log("Job completed successfully.")
+        
+    except Exception as e:
+        local_log(f"Job failed with error: {str(e)}")
+        local_update_job("failed", 0, message="Failed to validate privacy", err=str(e))
+
+
+def start_privacy_validation(project_id):
+    logger.info(f"PRIVACY JOB CREATED: project={project_id}")
+    
+    app_config = {
+        'DATA_DIR': current_app.config['DATA_DIR']
+    }
+    
+    update_project_state(project_id, "VALIDATING_PRIVACY")
+    
+    job_id = str(uuid.uuid4())
+    update_job_status(project_id, job_id, "queued", 0, "Privacy validation job queued")
+    
+    def run_async():
+        try:
+            _background_privacy_task(app_config, job_id, project_id)
+        except Exception as e:
+            logger.error(f"Job {job_id} failed: {e}")
+            from .project_service import update_job_status
+            update_job_status(project_id, job_id, "failed", 0, message="Validation failed.", error=str(e))
+
+    t = threading.Thread(target=run_async)
+    t.daemon = True
+    t.start()
+    
+    return job_id
+
+def run_privacy_validation(project_id):
+    # Retained for synchronous fallback or internal use
+    base_dir = current_app.config['DATA_DIR']
+    
+    real_path = os.path.join(base_dir, project_id, 'processed', 'real_dataset.csv')
+    if not os.path.exists(real_path):
+        raise ValueError("Real dataset not found")
+    real_df = pd.read_csv(real_path)
+    
+    synth_path = os.path.join(base_dir, project_id, 'synthetic', 'initial_synthetic.csv')
+    if not os.path.exists(synth_path):
+        synth_path = os.path.join(base_dir, project_id, 'synthetic', 'refined_synthetic_dataset.csv')
+        if not os.path.exists(synth_path):
+            raise ValueError("Synthetic dataset not found")
+            
+    synth_df = pd.read_csv(synth_path)
+    
+    privacy_metrics = evaluate_privacy(real_df, synth_df)
+    
+    report_path = os.path.join(base_dir, project_id, 'reports', 'privacy_validation_report.json')
+    with open(report_path, 'w') as f:
+        json.dump(privacy_metrics, f, indent=2)
+        
+    update_project_state(project_id, "PRIVACY_VALIDATED")
+    
+    return privacy_metrics
+
+def get_privacy_report(project_id):
+    base_dir = current_app.config['DATA_DIR']
+    report_path = os.path.join(base_dir, project_id, 'reports', 'privacy_validation_report.json')
+    if os.path.exists(report_path):
+        with open(report_path, 'r') as f:
+            return json.load(f)
+    return None
+

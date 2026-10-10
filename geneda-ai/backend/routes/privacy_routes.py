@@ -1,0 +1,36 @@
+from flask import Blueprint, jsonify
+from services.privacy_service import start_privacy_validation, get_privacy_report
+
+privacy_bp = Blueprint('privacy_bp', __name__)
+
+@privacy_bp.route('/<project_id>/privacy', methods=['POST'])
+def trigger_privacy(project_id):
+    try:
+        job_id = start_privacy_validation(project_id)
+        return jsonify({
+            "success": True,
+            "data": {
+                "job_id": job_id
+            }
+        }), 202
+    except Exception as e:
+        return jsonify({
+            "success": False,
+            "error": {
+                "code": "PRIVACY_VALIDATION_FAILED",
+                "message": str(e)
+            }
+        }), 400
+
+@privacy_bp.route('/<project_id>/privacy', methods=['GET'])
+def get_privacy(project_id):
+    report = get_privacy_report(project_id)
+    if report:
+        return jsonify({
+            "success": True,
+            "data": report
+        }), 200
+    return jsonify({
+        "success": True,
+        "data": None
+    }), 200
