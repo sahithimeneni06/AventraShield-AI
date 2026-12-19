@@ -5,14 +5,17 @@ import json
 import uuid
 import logging
 import threading
+import pandas as pd
 from flask import current_app
-from .project_service import update_project_state, update_job_status
-from geneda.validation.quality import evaluate_quality
+from .project_service import update_project_state, update_job_status, resolve_project_dataset
+from geneda.validation.quality import evaluate_quality, evaluate_synthetic_quality
+from utils.hash_utils import compute_file_hash
 from concurrent.futures import TimeoutError
 
 logger = logging.getLogger(__name__)
 
-def _background_quality_task(app_config, job_id, project_id):
+
+def _background_quality_task(app_config, job_id, project_id, target_job_id=None):
     base_dir = app_config['DATA_DIR']
     
     def local_log(msg):
@@ -37,28 +40,34 @@ def _background_quality_task(app_config, job_id, project_id):
 
     try:
         local_log("QUALITY VALIDATION JOB STARTED")
-        local_update_job("running", 10, "Loading datasets for quality evaluation...")
+        local_update_job("running", 10, "Loading generated dataset for quality evaluation...")
         
-        import pandas as pd
+        synth_path, _, resolved_job_id = resolve_project_dataset(base_dir, project_id, job_id=target_job_id)
+        if not synth_path or not os.path.exists(synth_path):
+            raise ValueError("Synthetic dataset not found")
+
+        synth_hash = compute_file_hash(synth_path)
+        synth_df = pd.read_csv(synth_path)
+        local_log(f"Validating created dataset: path={synth_path} job_id={resolved_job_id} hash={synth_hash} shape={synth_df.shape}")
+
         real_path = os.path.join(base_dir, project_id, 'processed', 'real_dataset.csv')
         if not os.path.exists(real_path):
-            raise ValueError("Real dataset not found")
-        real_df = pd.read_csv(real_path)
-        
-        synth_path = os.path.join(base_dir, project_id, 'synthetic', 'initial_synthetic.csv')
-        if not os.path.exists(synth_path):
-            synth_path = os.path.join(base_dir, project_id, 'synthetic', 'refined_synthetic_dataset.csv')
-            if not os.path.exists(synth_path):
-                raise ValueError("Synthetic dataset not found")
-                
-        synth_df = pd.read_csv(synth_path)
-        
-        local_update_job("running", 35, "Evaluating marginal distributions...")
-        local_log("Evaluating quality metrics")
-        
-        # The evaluate_quality function calculates marginal, relationship, and structure scores
-        # We can't easily hook into it for progress without modifying it, so we just jump to 75%
-        quality_metrics = evaluate_quality(real_df, synth_df)
+            local_update_job("running", 50, "Evaluating quality directly on generated synthetic dataset...")
+            quality_metrics = evaluate_synthetic_quality(synth_df)
+            validation_mode = "self_validation"
+        else:
+            real_df = pd.read_csv(real_path)
+            local_update_job("running", 35, "Evaluating marginal distributions...")
+            local_log("Evaluating quality metrics against reference dataset")
+            quality_metrics = evaluate_quality(real_df, synth_df)
+            validation_mode = "reference_comparison"
+
+        quality_metrics["validated_dataset_path"] = synth_path
+        quality_metrics["validated_dataset_hash"] = synth_hash
+        quality_metrics["validated_job_id"] = resolved_job_id
+        quality_metrics["rows"] = int(len(synth_df))
+        quality_metrics["columns"] = int(len(synth_df.columns))
+        quality_metrics["validation_mode"] = validation_mode
         
         local_update_job("running", 85, "Generating quality report...")
         
@@ -72,7 +81,8 @@ def _background_quality_task(app_config, job_id, project_id):
         if os.path.exists(md_path):
             with open(md_path, 'r') as f:
                 md = json.load(f)
-            md['state'] = "QUALITY_VALIDATED"
+            if md.get('state') != 'COMPLETED':
+                md['state'] = "QUALITY_VALIDATED" if os.path.exists(real_path) else "COMPLETED"
             with open(md_path, 'w') as f:
                 json.dump(md, f, indent=2)
         
@@ -84,21 +94,19 @@ def _background_quality_task(app_config, job_id, project_id):
         local_update_job("failed", 0, message="Failed to validate quality", err=str(e))
 
 
-def start_quality_validation(project_id):
-    logger.info(f"QUALITY JOB CREATED: project={project_id}")
+def start_quality_validation(project_id, target_job_id=None):
+    logger.info(f"QUALITY JOB CREATED: project={project_id} target_job_id={target_job_id}")
     
     app_config = {
         'DATA_DIR': current_app.config['DATA_DIR']
     }
-    
-    update_project_state(project_id, "VALIDATING_QUALITY")
     
     job_id = str(uuid.uuid4())
     update_job_status(project_id, job_id, "queued", 0, "Quality validation job queued")
     
     def run_async():
         try:
-            _background_quality_task(app_config, job_id, project_id)
+            _background_quality_task(app_config, job_id, project_id, target_job_id=target_job_id)
         except Exception as e:
             logger.error(f"Job {job_id} failed: {e}")
             from .project_service import update_job_status
@@ -110,30 +118,40 @@ def start_quality_validation(project_id):
     
     return job_id
 
-def run_quality_validation(project_id):
+def run_quality_validation(project_id, target_job_id=None):
     # Retained for synchronous fallback or internal use
     base_dir = current_app.config['DATA_DIR']
     
+    synth_path, _, resolved_job_id = resolve_project_dataset(base_dir, project_id, job_id=target_job_id)
+    if not synth_path or not os.path.exists(synth_path):
+        raise ValueError("Synthetic dataset not found")
+
+    synth_hash = compute_file_hash(synth_path)
+    synth_df = pd.read_csv(synth_path)
+
     real_path = os.path.join(base_dir, project_id, 'processed', 'real_dataset.csv')
     if not os.path.exists(real_path):
-        raise ValueError("Real dataset not found")
-    real_df = pd.read_csv(real_path)
+        quality_metrics = evaluate_synthetic_quality(synth_df)
+        validation_mode = "self_validation"
+    else:
+        real_df = pd.read_csv(real_path)
+        quality_metrics = evaluate_quality(real_df, synth_df)
+        validation_mode = "reference_comparison"
+
+    quality_metrics["validated_dataset_path"] = synth_path
+    quality_metrics["validated_dataset_hash"] = synth_hash
+    quality_metrics["validated_job_id"] = resolved_job_id
+    quality_metrics["rows"] = int(len(synth_df))
+    quality_metrics["columns"] = int(len(synth_df.columns))
+    quality_metrics["validation_mode"] = validation_mode
     
-    synth_path = os.path.join(base_dir, project_id, 'synthetic', 'initial_synthetic.csv')
-    if not os.path.exists(synth_path):
-        synth_path = os.path.join(base_dir, project_id, 'synthetic', 'refined_synthetic_dataset.csv')
-        if not os.path.exists(synth_path):
-            raise ValueError("Synthetic dataset not found")
-            
-    synth_df = pd.read_csv(synth_path)
-    
-    quality_metrics = evaluate_quality(real_df, synth_df)
-    
-    report_path = os.path.join(base_dir, project_id, 'reports', 'final_geneda_evaluation_report.json')
+    reports_dir = os.path.join(base_dir, project_id, 'reports')
+    os.makedirs(reports_dir, exist_ok=True)
+    report_path = os.path.join(reports_dir, 'final_geneda_evaluation_report.json')
     with open(report_path, 'w') as f:
         json.dump(quality_metrics, f, indent=2)
         
-    update_project_state(project_id, "QUALITY_VALIDATED")
+    update_project_state(project_id, "QUALITY_VALIDATED" if os.path.exists(real_path) else "COMPLETED")
     
     return quality_metrics
 

@@ -2,21 +2,24 @@
 
 import React, { useState, useEffect, useRef } from 'react'
 import { 
-  Play, Pause, Square, Activity, Radio, RefreshCw, 
-  Clock, AlertTriangle, Copy, Shield, Database, ArrowRight, CheckCircle2 
+  Play, Square, Radio, AlertTriangle, Shield, Database, 
+  CheckCircle2, AlertOctagon, HelpCircle, Activity 
 } from 'lucide-react'
+
+interface DetectionResult {
+  classification: 'NORMAL' | 'SUSPICIOUS' | 'ALERT'
+  risk_score: number
+  reason: string
+  flagged_rules: string[]
+}
 
 interface StreamEvent {
   event_id: string
+  sequence_number: number
   event_time: string
   processing_time: string
-  sequence_number: number
   payload: Record<string, any>
-  source_dataset_id: string
-  is_duplicate?: boolean
-  is_late?: boolean
-  is_out_of_order?: boolean
-  delay_ms?: number
+  detection?: DetectionResult
 }
 
 interface StreamMetrics {
@@ -25,15 +28,10 @@ interface StreamMetrics {
   events_generated: number
   events_emitted: number
   events_consumed: number
+  events_normal: number
+  events_suspicious: number
+  events_alert: number
   events_per_second: number
-  average_latency_ms: number
-  p95_latency_ms: number
-  p99_latency_ms: number
-  late_events: number
-  out_of_order_events: number
-  duplicate_events: number
-  dropped_events: number
-  queue_depth: number
   elapsed_seconds: number
 }
 
@@ -41,23 +39,34 @@ export default function SyntheticStreamPage() {
   const [datasetId, setDatasetId] = useState<string>('')
   const [streamId, setStreamId] = useState<string | null>(null)
   const [status, setStatus] = useState<string>('idle')
-  const [rate, setRate] = useState<number>(20)
-  const [mode, setMode] = useState<string>('fixed_rate')
-  const [allowOutOfOrder, setAllowOutOfOrder] = useState<boolean>(false)
-  const [outOfOrderProb, setOutOfOrderProb] = useState<number>(0.1)
-  const [lateProb, setLateProb] = useState<number>(0.05)
-  const [dupProb, setDupProb] = useState<number>(0.0)
-  const [jitterMs, setJitterMs] = useState<number>(5)
-  const [modelEndpoint, setModelEndpoint] = useState<string>('')
+  const [rate, setRate] = useState<number>(10)
 
   const [metrics, setMetrics] = useState<StreamMetrics | null>(null)
   const [events, setEvents] = useState<StreamEvent[]>([])
   const [error, setError] = useState<string | null>(null)
 
+  // Stream-ready projects for the dropdown
+  const [readyProjects, setReadyProjects] = useState<any[]>([])
+
   const eventSourceRef = useRef<EventSource | null>(null)
   const metricsIntervalRef = useRef<NodeJS.Timeout | null>(null)
 
-  // Try loading active project_id from localStorage
+  // Load completed projects for the dropdown picker
+  useEffect(() => {
+    fetch('http://127.0.0.1:5000/api/projects/')
+      .then(r => r.json())
+      .then(data => {
+        if (data.success) {
+          const ready = (data.data as any[]).filter(
+            p => p.state === 'COMPLETED' && (p.dataset_path || p.dataset_hash)
+          )
+          setReadyProjects(ready)
+        }
+      })
+      .catch(() => {})
+  }, [])
+
+  // Auto-fill active project from localStorage if available
   useEffect(() => {
     const activeProject = localStorage.getItem('geneda_project_id')
     if (activeProject) {
@@ -65,7 +74,7 @@ export default function SyntheticStreamPage() {
     }
   }, [])
 
-  // Poll metrics when stream is active
+  // Poll metrics while stream is active
   useEffect(() => {
     if (streamId && (status === 'running' || status === 'paused')) {
       metricsIntervalRef.current = setInterval(async () => {
@@ -94,7 +103,7 @@ export default function SyntheticStreamPage() {
 
   const handleStartStream = async () => {
     if (!datasetId) {
-      setError('Please provide a valid dataset ID.')
+      setError('Please select or specify a banking dataset.')
       return
     }
     setError(null)
@@ -106,14 +115,7 @@ export default function SyntheticStreamPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           dataset_id: datasetId,
-          events_per_second: rate,
-          mode,
-          jitter_ms: jitterMs,
-          allow_out_of_order: allowOutOfOrder,
-          out_of_order_probability: allowOutOfOrder ? outOfOrderProb : 0.0,
-          late_event_probability: lateProb,
-          duplicate_probability: dupProb,
-          model_endpoint: modelEndpoint || undefined
+          events_per_second: rate
         })
       })
 
@@ -126,7 +128,7 @@ export default function SyntheticStreamPage() {
       setStatus(data.metrics.status)
       setMetrics(data.metrics)
 
-      // Connect SSE subscriber
+      // Connect SSE Consumer
       if (eventSourceRef.current) {
         eventSourceRef.current.close()
       }
@@ -137,7 +139,7 @@ export default function SyntheticStreamPage() {
       sse.onmessage = (event) => {
         try {
           const parsed: StreamEvent = JSON.parse(event.data)
-          setEvents((prev) => [parsed, ...prev.slice(0, 49)]) // Keep last 50 events in view
+          setEvents((prev) => [parsed, ...prev.slice(0, 49)]) // Show most recent 50 transactions
         } catch (e) {
           console.error("SSE parse error", e)
         }
@@ -153,34 +155,6 @@ export default function SyntheticStreamPage() {
       }
     } catch (err: any) {
       setError(err.message || 'Stream connection error')
-    }
-  }
-
-  const handlePauseStream = async () => {
-    if (!streamId) return
-    try {
-      const res = await fetch(`http://127.0.0.1:5000/api/streams/${streamId}/pause`, { method: 'POST' })
-      const data = await res.json()
-      if (data.success) {
-        setStatus('paused')
-        setMetrics(data.metrics)
-      }
-    } catch (err: any) {
-      setError(err.message)
-    }
-  }
-
-  const handleResumeStream = async () => {
-    if (!streamId) return
-    try {
-      const res = await fetch(`http://127.0.0.1:5000/api/streams/${streamId}/resume`, { method: 'POST' })
-      const data = await res.json()
-      if (data.success) {
-        setStatus('running')
-        setMetrics(data.metrics)
-      }
-    } catch (err: any) {
-      setError(err.message)
     }
   }
 
@@ -201,32 +175,67 @@ export default function SyntheticStreamPage() {
     }
   }
 
+  // Format amount helper
+  const getAmount = (payload: Record<string, any>) => {
+    for (const k of ['amount', 'transaction_amount', 'txn_amount', 'amt']) {
+      if (payload[k] !== undefined && payload[k] !== null) {
+        const n = Number(payload[k])
+        if (!isNaN(n)) return `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+      }
+    }
+    return '-'
+  }
+
+  // Extract account/customer helper
+  const getEntity = (payload: Record<string, any>) => {
+    for (const k of ['customer_id', 'account_id', 'account_number', 'user_id', 'id']) {
+      if (payload[k]) return String(payload[k])
+    }
+    return '-'
+  }
+
+  // Extract transaction type helper
+  const getType = (payload: Record<string, any>) => {
+    for (const k of ['transaction_type', 'type', 'txn_type', 'payment_method']) {
+      if (payload[k]) return String(payload[k])
+    }
+    return 'Transaction'
+  }
+
   return (
-    <div className="max-w-7xl mx-auto space-y-8 animate-in fade-in duration-500 py-8 px-4">
+    <div className="max-w-7xl mx-auto space-y-6 animate-in fade-in duration-500 py-8 px-4">
       {/* Header */}
-      <div className="flex justify-between items-center border-b border-slate-200 pb-5">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
           <div className="flex items-center space-x-3 mb-1">
             <span className="p-2 bg-indigo-50 text-indigo-600 rounded-xl">
-              <Radio className="w-6 h-6 animate-pulse" />
+              <Shield className="w-6 h-6 text-indigo-600" />
             </span>
-            <h1 className="text-3xl font-bold text-slate-900">Synthetic Real-Time Stream Engine</h1>
+            <div>
+              <h1 className="text-2xl md:text-3xl font-bold text-slate-900">
+                Aventra Shield — Real-Time Banking Stream
+              </h1>
+              <p className="text-slate-500 text-xs md:text-sm">
+                Stream synthetic transactions in real time with continuous suspicious activity & fraud detection.
+              </p>
+            </div>
           </div>
-          <p className="text-slate-500 text-sm">
-            Continuous event playback with event-time vs processing-time simulation, jitter, out-of-order arrivals, and backpressure.
-          </p>
         </div>
         
-        {/* Status Badge */}
-        <div className="flex items-center space-x-3">
-          <span className="text-xs text-slate-400 font-medium">STREAM STATUS:</span>
-          <span className={`px-3 py-1 rounded-full text-xs font-semibold uppercase tracking-wider ${
-            status === 'running' ? 'bg-emerald-100 text-emerald-700 ring-2 ring-emerald-400/30' :
-            status === 'paused' ? 'bg-amber-100 text-amber-700' :
-            status === 'completed' ? 'bg-blue-100 text-blue-700' :
+        {/* Stream Status Badge */}
+        <div className="flex items-center space-x-3 self-start md:self-auto">
+          <span className="text-xs text-slate-400 font-semibold tracking-wider">STREAM STATUS:</span>
+          <span className={`px-3 py-1.5 rounded-full text-xs font-bold uppercase tracking-wider flex items-center space-x-1.5 ${
+            status === 'running' ? 'bg-emerald-100 text-emerald-800 ring-2 ring-emerald-500/20' :
+            status === 'completed' ? 'bg-blue-100 text-blue-800' :
             status === 'stopped' ? 'bg-slate-200 text-slate-700' : 'bg-slate-100 text-slate-500'
           }`}>
-            {status}
+            <span className={`w-2 h-2 rounded-full ${
+              status === 'running' ? 'bg-emerald-500 animate-pulse' :
+              status === 'completed' ? 'bg-blue-500' :
+              status === 'stopped' ? 'bg-slate-400' : 'bg-slate-300'
+            }`} />
+            <span>{status}</span>
           </span>
         </div>
       </div>
@@ -238,234 +247,241 @@ export default function SyntheticStreamPage() {
         </div>
       )}
 
-      {/* Grid: Config & Live Metrics */}
+      {/* Grid: Config & Detection Overview */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left: Configuration Panel */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-5">
+        
+        {/* Left: Stream Producer Controls */}
+        <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-5 h-fit">
           <h2 className="text-base font-semibold text-slate-900 flex items-center space-x-2">
             <Database className="w-4 h-4 text-indigo-600" />
-            <span>Stream Source & Configuration</span>
+            <span>Synthetic Banking Data Source</span>
           </h2>
 
           <div className="space-y-4 text-sm">
             <div>
-              <label className="block font-medium text-slate-700 mb-1">Dataset / Project ID</label>
-              <input 
+              <label className="block font-medium text-slate-700 mb-1">Select Banking Dataset</label>
+              {readyProjects.length > 0 && (
+                <select
+                  value={datasetId}
+                  onChange={(e) => setDatasetId(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 mb-2 focus:ring-2 focus:ring-indigo-500 text-xs"
+                >
+                  <option value="">— Pick a stream-ready dataset —</option>
+                  {readyProjects.map(p => {
+                    const label = p.original_prompt
+                      ? p.original_prompt.substring(0, 52) + (p.original_prompt.length > 52 ? '…' : '')
+                      : (p.dataset_name || p.project_id)
+                    return (
+                      <option key={p.project_id} value={p.project_id}>
+                        {label} ({p.rows ?? p.row_count ?? '?'} rows)
+                      </option>
+                    )
+                  })}
+                </select>
+              )}
+              <input
                 type="text"
                 value={datasetId}
                 onChange={(e) => setDatasetId(e.target.value)}
-                placeholder="e.g. project_123 or dataset hash"
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-2 focus:ring-indigo-500"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block font-medium text-slate-700 mb-1">Replay Mode</label>
-                <select 
-                  value={mode}
-                  onChange={(e) => setMode(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900"
-                >
-                  <option value="fixed_rate">Fixed Rate</option>
-                  <option value="inter_arrival">Inter-Arrival</option>
-                  <option value="burst">Burst Traffic</option>
-                  <option value="historical_replay">Historical Time</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block font-medium text-slate-700 mb-1">Rate (Events/sec)</label>
-                <input 
-                  type="number"
-                  value={rate}
-                  min={1}
-                  max={1000}
-                  onChange={(e) => setRate(Number(e.target.value))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block font-medium text-slate-700 mb-1">Jitter (ms)</label>
-                <input 
-                  type="number"
-                  value={jitterMs}
-                  min={0}
-                  max={100}
-                  onChange={(e) => setJitterMs(Number(e.target.value))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900"
-                />
-              </div>
-
-              <div>
-                <label className="block font-medium text-slate-700 mb-1">Late Prob (0-1)</label>
-                <input 
-                  type="number"
-                  step="0.01"
-                  min={0}
-                  max={1}
-                  value={lateProb}
-                  onChange={(e) => setLateProb(Number(e.target.value))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900"
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between p-3 bg-slate-50 rounded-xl border border-slate-100">
-              <div>
-                <span className="font-medium text-slate-900 block">Out-of-Order Simulation</span>
-                <span className="text-xs text-slate-500">Emit events with older event times</span>
-              </div>
-              <input 
-                type="checkbox"
-                checked={allowOutOfOrder}
-                onChange={(e) => setAllowOutOfOrder(e.target.checked)}
-                className="w-4 h-4 text-indigo-600 rounded"
+                placeholder="Or paste a dataset / project ID manually"
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-2 focus:ring-indigo-500 text-xs font-mono"
               />
             </div>
 
             <div>
-              <label className="block font-medium text-slate-700 mb-1">Optional Model Inference Endpoint</label>
-              <input 
-                type="text"
-                value={modelEndpoint}
-                onChange={(e) => setModelEndpoint(e.target.value)}
-                placeholder="https://api.model.internal/predict"
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs"
-              />
+              <label className="block font-medium text-slate-700 mb-1">Stream Rate</label>
+              <div className="grid grid-cols-3 gap-2">
+                {[5, 10, 25].map(r => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setRate(r)}
+                    className={`py-1.5 px-3 rounded-lg text-xs font-medium border text-center transition-all ${
+                      rate === r 
+                        ? 'bg-indigo-50 border-indigo-500 text-indigo-700 font-bold' 
+                        : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    {r} tx / sec
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
           {/* Controls */}
-          <div className="pt-2 border-t border-slate-100 flex items-center space-x-2">
-            {status !== 'running' && status !== 'paused' ? (
+          <div className="pt-3 border-t border-slate-100 flex items-center space-x-2">
+            {status !== 'running' ? (
               <button 
                 onClick={handleStartStream}
-                className="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-medium text-sm transition-all flex items-center justify-center space-x-2 shadow-md shadow-indigo-600/20"
+                className="flex-1 py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-medium text-sm transition-all flex items-center justify-center space-x-2 shadow-md shadow-indigo-600/20"
               >
                 <Play className="w-4 h-4" />
                 <span>Start Stream</span>
               </button>
-            ) : status === 'running' ? (
-              <button 
-                onClick={handlePauseStream}
-                className="flex-1 py-2.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl font-medium text-sm transition-all flex items-center justify-center space-x-2"
-              >
-                <Pause className="w-4 h-4" />
-                <span>Pause</span>
-              </button>
             ) : (
               <button 
-                onClick={handleResumeStream}
-                className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-medium text-sm transition-all flex items-center justify-center space-x-2"
-              >
-                <Play className="w-4 h-4" />
-                <span>Resume</span>
-              </button>
-            )}
-
-            {(status === 'running' || status === 'paused') && (
-              <button 
                 onClick={handleStopStream}
-                className="px-4 py-2.5 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-xl font-medium text-sm transition-all flex items-center justify-center"
+                className="flex-1 py-3 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-medium text-sm transition-all flex items-center justify-center space-x-2 shadow-md shadow-rose-600/20"
               >
                 <Square className="w-4 h-4" />
+                <span>Stop Stream</span>
               </button>
             )}
           </div>
         </div>
 
-        {/* Right: Metrics Dashboard */}
-        <div className="lg:col-span-2 space-y-4">
+        {/* Right: Aventra Shield Detection Summary Cards */}
+        <div className="lg:col-span-2 space-y-5">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-            <MetricCard 
-              label="EMITTED / TOTAL"
-              value={`${metrics?.events_emitted || 0} / ${metrics?.events_generated || 0}`}
-              sub={`${metrics?.events_consumed || 0} consumed`}
-            />
-            <MetricCard 
-              label="MEASURED RATE"
-              value={`${metrics?.events_per_second || 0} eps`}
-              sub={`Target: ${rate} eps`}
-              highlight
-            />
-            <MetricCard 
-              label="AVG LATENCY"
-              value={`${metrics?.average_latency_ms || 0} ms`}
-              sub={`p95: ${metrics?.p95_latency_ms || 0} ms`}
-            />
-            <MetricCard 
-              label="QUEUE DEPTH"
-              value={`${metrics?.queue_depth || 0}`}
-              sub={`${metrics?.dropped_events || 0} dropped`}
-            />
+            
+            {/* Total Streamed */}
+            <div className="p-4 bg-white border border-slate-200 rounded-xl shadow-sm">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">TOTAL STREAMED</span>
+              <p className="text-2xl font-bold mt-1 text-slate-900">
+                {metrics?.events_emitted || 0}
+              </p>
+              <span className="text-xs text-slate-500 mt-0.5 block">
+                of {metrics?.events_generated || 0} records
+              </span>
+            </div>
+
+            {/* Normal Transactions */}
+            <div className="p-4 bg-emerald-50/60 border border-emerald-200 rounded-xl shadow-sm">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 flex items-center space-x-1">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                <span>NORMAL</span>
+              </span>
+              <p className="text-2xl font-bold mt-1 text-emerald-700">
+                {metrics?.events_normal || 0}
+              </p>
+              <span className="text-xs text-emerald-600 mt-0.5 block">Baseline verified</span>
+            </div>
+
+            {/* Suspicious Transactions */}
+            <div className="p-4 bg-amber-50/60 border border-amber-200 rounded-xl shadow-sm">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 flex items-center space-x-1">
+                <HelpCircle className="w-3.5 h-3.5 text-amber-600" />
+                <span>SUSPICIOUS</span>
+              </span>
+              <p className="text-2xl font-bold mt-1 text-amber-700">
+                {metrics?.events_suspicious || 0}
+              </p>
+              <span className="text-xs text-amber-600 mt-0.5 block">Elevated risk pattern</span>
+            </div>
+
+            {/* Critical Alerts */}
+            <div className="p-4 bg-rose-50/60 border border-rose-200 rounded-xl shadow-sm">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-rose-700 flex items-center space-x-1">
+                <AlertOctagon className="w-3.5 h-3.5 text-rose-600" />
+                <span>ALERTS</span>
+              </span>
+              <p className="text-2xl font-bold mt-1 text-rose-700">
+                {metrics?.events_alert || 0}
+              </p>
+              <span className="text-xs text-rose-600 mt-0.5 block">High risk / fraud flag</span>
+            </div>
+
           </div>
 
-          <div className="grid grid-cols-3 gap-4">
-            <div className="p-4 bg-white border border-slate-200 rounded-xl text-center">
-              <span className="text-xs text-slate-400 font-medium">LATE ARRIVALS</span>
-              <p className="text-2xl font-bold text-amber-600 mt-1">{metrics?.late_events || 0}</p>
-            </div>
-            <div className="p-4 bg-white border border-slate-200 rounded-xl text-center">
-              <span className="text-xs text-slate-400 font-medium">OUT-OF-ORDER</span>
-              <p className="text-2xl font-bold text-purple-600 mt-1">{metrics?.out_of_order_events || 0}</p>
-            </div>
-            <div className="p-4 bg-white border border-slate-200 rounded-xl text-center">
-              <span className="text-xs text-slate-400 font-medium">DUPLICATES</span>
-              <p className="text-2xl font-bold text-blue-600 mt-1">{metrics?.duplicate_events || 0}</p>
-            </div>
-          </div>
-
-          {/* Live Event Stream Viewer */}
+          {/* Live Aventra Shield Banking Transaction Feed */}
           <div className="bg-slate-900 rounded-2xl p-5 border border-slate-800 shadow-xl space-y-3">
             <div className="flex justify-between items-center text-slate-300 text-xs border-b border-slate-800 pb-2">
               <div className="flex items-center space-x-2 font-mono">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
-                <span>LIVE SYNTHETIC EVENT STREAM (SSE)</span>
+                <span className={`w-2 h-2 rounded-full ${status === 'running' ? 'bg-emerald-400 animate-ping' : 'bg-slate-500'}`} />
+                <span className="font-semibold text-slate-200">REAL-TIME AVENTRA SHIELD DETECTION FEED</span>
               </div>
-              <span>Showing last 50 events</span>
+              <span className="text-slate-400 font-mono text-[11px]">
+                {events.length} transactions in view
+              </span>
             </div>
 
-            <div className="h-80 overflow-y-auto space-y-2 font-mono text-xs pr-1">
+            <div className="h-96 overflow-y-auto space-y-2.5 font-mono text-xs pr-1">
               {events.length === 0 ? (
-                <div className="h-full flex items-center justify-center text-slate-600">
-                  <span>Stream idle. Click &quot;Start Stream&quot; to emit live synthetic events.</span>
+                <div className="h-full flex flex-col items-center justify-center text-slate-500 space-y-2">
+                  <Activity className="w-8 h-8 opacity-40" />
+                  <span>Stream idle. Pick a dataset and click &quot;Start Stream&quot; to begin real-time detection.</span>
                 </div>
               ) : (
-                events.map((ev) => (
-                  <div key={`${ev.event_id}-${ev.sequence_number}`} className="p-3 bg-slate-800/80 rounded-lg border border-slate-700/60 text-slate-200 space-y-1 hover:border-slate-600 transition-colors">
-                    <div className="flex justify-between items-center text-[11px]">
-                      <span className="text-indigo-400 font-semibold">#{ev.sequence_number} — {ev.event_id}</span>
-                      <div className="flex items-center space-x-2">
-                        {ev.is_late && <span className="px-1.5 py-0.5 bg-amber-500/20 text-amber-400 rounded text-[10px]">LATE</span>}
-                        {ev.is_out_of_order && <span className="px-1.5 py-0.5 bg-purple-500/20 text-purple-400 rounded text-[10px]">OUT-OF-ORDER</span>}
-                        {ev.is_duplicate && <span className="px-1.5 py-0.5 bg-blue-500/20 text-blue-400 rounded text-[10px]">DUP</span>}
-                        <span className="text-slate-400">evt: {ev.event_time.split(' ')[1]} | proc: {ev.processing_time.split(' ')[1]}</span>
+                events.map((ev) => {
+                  const classification = ev.detection?.classification || 'NORMAL'
+                  const isAlert = classification === 'ALERT'
+                  const isSuspicious = classification === 'SUSPICIOUS'
+
+                  return (
+                    <div 
+                      key={`${ev.event_id}-${ev.sequence_number}`} 
+                      className={`p-3 rounded-xl border transition-all ${
+                        isAlert 
+                          ? 'bg-rose-950/40 border-rose-700/60 text-rose-100 ring-1 ring-rose-500/30' 
+                          : isSuspicious 
+                          ? 'bg-amber-950/30 border-amber-700/50 text-amber-100' 
+                          : 'bg-slate-800/80 border-slate-700/60 text-slate-200'
+                      }`}
+                    >
+                      {/* Top Row: IDs & Classification Badge */}
+                      <div className="flex justify-between items-center text-[11px] mb-1.5">
+                        <span className="text-indigo-400 font-semibold">
+                          #{ev.sequence_number} • {ev.event_id}
+                        </span>
+
+                        <div className="flex items-center space-x-2">
+                          <span className="text-slate-400 text-[10px] hidden sm:inline">
+                            {ev.event_time.split(' ')[1] || ev.event_time}
+                          </span>
+
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider flex items-center space-x-1 ${
+                            isAlert ? 'bg-rose-600 text-white animate-pulse' :
+                            isSuspicious ? 'bg-amber-500 text-slate-900 font-bold' :
+                            'bg-emerald-600/90 text-white'
+                          }`}>
+                            {isAlert ? '🚨 ALERT' : isSuspicious ? '⚠ SUSPICIOUS' : '✓ NORMAL'}
+                          </span>
+                        </div>
                       </div>
+
+                      {/* Middle Row: Banking Transaction Details */}
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-300">
+                        <span>
+                          <strong className="text-slate-400 font-normal">Entity: </strong>
+                          <span className="text-slate-200">{getEntity(ev.payload)}</span>
+                        </span>
+                        <span>
+                          <strong className="text-slate-400 font-normal">Type: </strong>
+                          <span className="text-slate-200">{getType(ev.payload)}</span>
+                        </span>
+                        <span>
+                          <strong className="text-slate-400 font-normal">Amount: </strong>
+                          <span className="font-bold text-white">{getAmount(ev.payload)}</span>
+                        </span>
+                        {ev.detection?.risk_score !== undefined && (
+                          <span className="text-[11px]">
+                            <strong className="text-slate-400 font-normal">Risk: </strong>
+                            <span className={isAlert ? 'text-rose-400 font-bold' : isSuspicious ? 'text-amber-400 font-bold' : 'text-emerald-400'}>
+                              {Math.round(ev.detection.risk_score * 100)}%
+                            </span>
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Bottom Row: Aventra Shield Detection Verdict */}
+                      {ev.detection && (
+                        <div className="mt-1 pt-1 border-t border-slate-700/40 text-[11px] text-slate-300 flex items-center justify-between">
+                          <span className="truncate">
+                            <span className="text-slate-400">Decision: </span>
+                            {ev.detection.reason}
+                          </span>
+                        </div>
+                      )}
                     </div>
-                    <div className="text-slate-300 text-[11px] truncate">
-                      {JSON.stringify(ev.payload)}
-                    </div>
-                  </div>
-                ))
+                  )
+                })
               )}
             </div>
           </div>
+
         </div>
       </div>
-    </div>
-  )
-}
-
-function MetricCard({ label, value, sub, highlight }: { label: string; value: string; sub: string; highlight?: boolean }) {
-  return (
-    <div className={`p-4 rounded-xl border ${highlight ? 'bg-indigo-50/50 border-indigo-200' : 'bg-white border-slate-200'} shadow-sm`}>
-      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{label}</span>
-      <p className={`text-xl font-bold mt-1 ${highlight ? 'text-indigo-600' : 'text-slate-900'}`}>{value}</p>
-      <span className="text-xs text-slate-500 mt-0.5 block">{sub}</span>
     </div>
   )
 }

@@ -1,11 +1,9 @@
 """
 Aventra Shield / GenEDA — Stream Event Scheduler
 Eventizes synthetic tabular rows into sequenced SyntheticStreamEvent records with
-separated event-time vs. processing-time, synthetic time-of-day derivation, jitter,
-out-of-order, late arrival, and duplicate simulation.
+Aventra Shield real-time fraud & suspicious transaction detection attached.
 """
 
-import time
 import logging
 import numpy as np
 import pandas as pd
@@ -13,12 +11,13 @@ from datetime import datetime, timezone, timedelta
 from typing import List, Dict, Any, Optional
 
 from .stream_models import SyntheticStreamEvent, StreamConfig
+from .detection_engine import AventraShieldDetector
 
 logger = logging.getLogger(__name__)
 
 
 class StreamScheduler:
-    """Eventizes synthetic datasets into scheduled event streams."""
+    """Eventizes synthetic datasets into scheduled event streams with Aventra Shield detection."""
 
     @staticmethod
     def detect_time_column(df: pd.DataFrame) -> Optional[str]:
@@ -37,7 +36,7 @@ class StreamScheduler:
         config: StreamConfig,
         generation_id: Optional[str] = None
     ) -> List[SyntheticStreamEvent]:
-        """Converts a tabular DataFrame into a list of SyntheticStreamEvents with simulated scheduling."""
+        """Converts a tabular DataFrame into a list of SyntheticStreamEvents with Aventra Shield detection."""
         if len(df) == 0:
             return []
 
@@ -54,19 +53,14 @@ class StreamScheduler:
         if time_col is not None:
             try:
                 raw_series = pd.to_datetime(df[time_col], errors='coerce')
-                valid_mask = raw_series.notnull()
-                
-                # Check if it was only a date without time-of-day
                 has_time_component = (raw_series.dropna().dt.hour.nunique() > 1 or 
                                       raw_series.dropna().dt.minute.nunique() > 1)
                 
                 for idx, val in raw_series.items():
                     if pd.isnull(val):
-                        # Fallback for nulls
                         ev_dt = base_now + timedelta(seconds=idx)
                         time_sources.append("SYNTHETIC_DERIVED")
                     elif not has_time_component:
-                        # Date only: synthesize realistic time of day
                         hour_probs = np.array([0.01]*6 + [0.05]*6 + [0.08]*6 + [0.027]*6)
                         hour_probs = hour_probs / hour_probs.sum()
                         synth_hour = int(rng.choice(range(24), p=hour_probs))
@@ -80,23 +74,22 @@ class StreamScheduler:
                         time_sources.append("ORIGINAL_TIMESTAMP")
                     parsed_event_times.append(ev_dt)
             except Exception as e:
-                logger.warning(f"Failed to parse time column '{time_col}': {e}. Generating synthetic timestamps.")
+                logger.warning(f"Failed to parse time column '{time_col}': {e}. Generating sequential timestamps.")
                 parsed_event_times = [base_now + timedelta(seconds=i) for i in range(len(df))]
                 time_sources = ["SYNTHETIC_DERIVED"] * len(df)
         else:
-            # Generate sequential event times spaced by inter-arrival
             parsed_event_times = [base_now + timedelta(milliseconds=i * (1000.0 / max(1.0, config.events_per_second))) 
                                   for i in range(len(df))]
             time_sources = ["SYNTHETIC_DERIVED"] * len(df)
 
-        # 2. Build Base Event Objects
+        # 2. Build Base Event Objects and Run Aventra Shield Detection
         for idx, (_, row) in enumerate(df.iterrows()):
             payload = row.to_dict()
             clean_payload = {k: (str(v) if isinstance(v, (pd.Timestamp, datetime)) else v) for k, v in payload.items()}
             
-            # Extract existing business ID if present
+            # Extract business ID if present
             ev_id = None
-            for id_field in ["transaction_id", "order_id", "appointment_id", "event_id", "id"]:
+            for id_field in ["transaction_id", "order_id", "id", "txn_id", "tx_id", "account_id"]:
                 if id_field in clean_payload and clean_payload[id_field]:
                     ev_id = str(clean_payload[id_field])
                     break
@@ -104,52 +97,53 @@ class StreamScheduler:
             event_dt = parsed_event_times[idx]
             event_time_str = event_dt.strftime('%Y-%m-%d %H:%M:%S.%f')[:-3]
             
+            # Run Aventra Shield real-time detection on the transaction
+            detection = AventraShieldDetector.evaluate(clean_payload)
+            
             ev = SyntheticStreamEvent(
-                event_id=ev_id or f"EVT-{idx+1:08d}",
+                event_id=ev_id or f"TXN-{idx+1:06d}",
                 sequence_number=idx + 1,
                 event_time=event_time_str,
                 processing_time=event_time_str,
                 payload=clean_payload,
                 dataset_id=dataset_id,
                 generation_id=generation_id,
-                event_time_source=time_sources[idx]
+                event_time_source=time_sources[idx],
+                detection=detection
             )
             events.append(ev)
 
-        # 3. Simulate Out-of-Order Arrivals (sequence_number stays monotonic, event_time swaps)
+        # Backwards-compatibility simulation hooks (only triggered if probabilities are explicitly > 0)
         if config.allow_out_of_order and config.out_of_order_probability > 0 and len(events) > 3:
             for i in range(len(events) - 1):
                 if rng.random() < config.out_of_order_probability:
-                    ev_a, ev_b = events[i], events[i+1]
-                    ev_a.event_time, ev_b.event_time = ev_b.event_time, ev_a.event_time
-                    ev_a.is_out_of_order = True
-                    ev_b.is_out_of_order = True
+                    events[i].event_time, events[i+1].event_time = events[i+1].event_time, events[i].event_time
+                    events[i].is_out_of_order = True
+                    events[i+1].is_out_of_order = True
 
-        # 4. Simulate Late Event Arrivals
         if config.late_event_probability > 0:
             for ev in events:
                 if rng.random() < config.late_event_probability:
                     ev.is_late = True
                     ev.delay_ms = config.late_event_delay_seconds * 1000.0
 
-        # 5. Simulate Duplicate Events
-        final_events: List[SyntheticStreamEvent] = []
-        current_seq = 1
-        
-        for ev in events:
-            ev.sequence_number = current_seq
-            current_seq += 1
-            final_events.append(ev)
-            
-            if config.duplicate_probability > 0 and rng.random() < config.duplicate_probability:
-                dup_ev = ev.model_copy(deep=True)
-                dup_ev.is_duplicate = True
-                dup_ev.sequence_number = current_seq
+        if config.duplicate_probability > 0:
+            final_events: List[SyntheticStreamEvent] = []
+            current_seq = 1
+            for ev in events:
+                ev.sequence_number = current_seq
                 current_seq += 1
-                final_events.append(dup_ev)
+                final_events.append(ev)
+                if rng.random() < config.duplicate_probability:
+                    dup = ev.model_copy(deep=True)
+                    dup.is_duplicate = True
+                    dup.sequence_number = current_seq
+                    current_seq += 1
+                    final_events.append(dup)
+            return final_events
 
-        logger.info(f"[STREAM SCHEDULER] Eventized {len(df)} rows into {len(final_events)} stream events.")
-        return final_events
+        logger.info(f"[STREAM SCHEDULER] Eventized {len(df)} transactions into real-time stream events.")
+        return events
 
 
 # Backwards compatibility alias

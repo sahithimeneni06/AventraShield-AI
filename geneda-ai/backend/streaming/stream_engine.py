@@ -45,24 +45,72 @@ class StreamEngine:
         clean_id = os.path.basename(dataset_id.strip())
 
         base_upload = current_app.config.get('UPLOAD_FOLDER', 'uploads')
-        
-        # Check standard paths
+
+        # Check standard upload paths
         candidate_paths = [
             os.path.join(base_upload, clean_id, 'processed', 'real_dataset.csv'),
             os.path.join(base_upload, clean_id, 'processed', 'synthetic_data.csv'),
             os.path.join(base_upload, clean_id, f"{clean_id}.csv"),
             os.path.join('jobs', clean_id, 'final.csv')
         ]
-        
+
         for cp in candidate_paths:
             if os.path.exists(cp):
                 return cp
-                
+
         # Also check if clean_id is a direct csv path in uploads
         direct_path = os.path.join(base_upload, f"{clean_id}.csv")
         if os.path.exists(direct_path):
             return direct_path
-            
+
+        # --- TEXT_TO_SYNTHETIC / data/projects/ path resolution ---
+        # Supports both "txtsyn_<uuid>" project IDs and bare "<uuid>" job IDs
+        data_dir = current_app.config.get('DATA_DIR', os.path.join(os.path.dirname(current_app.root_path), 'data', 'projects'))
+
+        # Try both "txtsyn_<id>" prefix and bare id variants
+        project_candidates = [clean_id]
+        if not clean_id.startswith('txtsyn_'):
+            project_candidates.append(f"txtsyn_{clean_id}")
+        else:
+            project_candidates.append(clean_id[len('txtsyn_'):])
+
+        for pid in project_candidates:
+            project_dir = os.path.join(data_dir, pid)
+            if not os.path.isdir(project_dir):
+                continue
+
+            # 1. Read project.json for latest_job_id
+            project_json = os.path.join(project_dir, 'project.json')
+            if os.path.exists(project_json):
+                try:
+                    with open(project_json, 'r') as f:
+                        pdata = json.load(f)
+                    latest_jid = pdata.get('latest_job_id')
+                    if latest_jid:
+                        p = os.path.join(project_dir, 'runs', latest_jid, 'final', 'synthetic_dataset.csv')
+                        if os.path.exists(p):
+                            return p
+                except Exception:
+                    pass
+
+            # 2. Check project final/ directory
+            for fname in ['synthetic_dataset.csv', 'geneda_synthetic_dataset.csv', 'final_synthetic_dataset.csv']:
+                p = os.path.join(project_dir, 'final', fname)
+                if os.path.exists(p):
+                    return p
+
+            # 3. Scan all runs, pick the newest CSV
+            runs_dir = os.path.join(project_dir, 'runs')
+            if os.path.isdir(runs_dir):
+                run_candidates = []
+                for r in os.listdir(runs_dir):
+                    p = os.path.join(runs_dir, r, 'final', 'synthetic_dataset.csv')
+                    if os.path.exists(p):
+                        run_candidates.append((os.path.getmtime(p), p))
+                if run_candidates:
+                    run_candidates.sort(key=lambda x: x[0], reverse=True)
+                    return run_candidates[0][1]
+
         raise FileNotFoundError(f"DATASET_NOT_FOUND: Could not find verified dataset for id '{dataset_id}'")
 
     @classmethod

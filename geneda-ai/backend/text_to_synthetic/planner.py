@@ -101,9 +101,9 @@ def plan_dataset(prompt: str, row_count: int) -> PlannerSpecification:
 
     try:
         from flask import current_app
-        max_new_tokens = current_app.config.get('TEXT_SYNTHETIC_PLANNER_MAX_TOKENS', 512)
+        max_new_tokens = current_app.config.get('TEXT_SYNTHETIC_PLANNER_MAX_TOKENS', 2048)
     except:
-        max_new_tokens = 512
+        max_new_tokens = 2048
     
     try:
         with torch.no_grad():

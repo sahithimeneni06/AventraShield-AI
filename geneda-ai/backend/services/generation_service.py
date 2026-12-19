@@ -99,9 +99,28 @@ def _background_generation_task(app_config, job_id, project_id, objective, rows,
         # Also save final for immediate download compatibility
         final_dir = os.path.join(base_dir, project_id, 'final')
         os.makedirs(final_dir, exist_ok=True)
-        synth_df.to_csv(os.path.join(final_dir, 'geneda_synthetic_dataset.csv'), index=False)
+        final_path = os.path.join(final_dir, 'geneda_synthetic_dataset.csv')
+        synth_df.to_csv(final_path, index=False, lineterminator="\n")
+        synth_df.to_csv(os.path.join(final_dir, 'synthetic_dataset.csv'), index=False, lineterminator="\n")
+
+        from utils.hash_utils import compute_file_hash
+        dataset_hash = compute_file_hash(final_path)
+
+        # Record exact created dataset lineage on project.json so validation & download use the same file
+        md_path = os.path.join(base_dir, project_id, 'project.json')
+        if os.path.exists(md_path):
+            with open(md_path, 'r') as f:
+                md = json.load(f)
+            md['latest_job_id'] = job_id
+            md['dataset_path'] = final_path
+            md['dataset_hash'] = dataset_hash
+            md['rows'] = int(len(synth_df))
+            md['columns'] = int(len(synth_df.columns))
+            md['state'] = "GENERATED"
+            with open(md_path, 'w') as f:
+                json.dump(md, f, indent=2)
         
-        local_log(f"Step 6 completed in {time.time() - step_start:.2f}s")
+        local_log(f"Step 6 completed in {time.time() - step_start:.2f}s (hash={dataset_hash})")
         
         local_update_job(job_id, "completed", 100, "Generation completed successfully.")
         local_update_state("GENERATED")

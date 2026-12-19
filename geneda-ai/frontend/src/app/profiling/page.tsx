@@ -19,7 +19,7 @@ export default function ProfilingPage() {
       // Check if already profiled
       fetchReport(id)
     } else {
-      router.push('/upload')
+      router.push('/generation')
     }
   }, [router])
 

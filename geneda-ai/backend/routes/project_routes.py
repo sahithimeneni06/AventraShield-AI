@@ -54,49 +54,10 @@ def sanitize_floats(obj):
     return obj
 
 def _find_final_dataset_path(base_dir: str, project_id: str, job_id: str = None) -> tuple[Optional[str], Optional[str]]:
-    """Helper to locate the final synthetic CSV and its metadata across run-isolated and project directories."""
-    # 1. Direct job run path
-    if job_id:
-        p = os.path.join(base_dir, project_id, 'runs', job_id, 'final', 'synthetic_dataset.csv')
-        if os.path.exists(p):
-            m = os.path.join(base_dir, project_id, 'runs', job_id, 'metadata.json')
-            return p, (m if os.path.exists(m) else None)
-
-    # 2. Check project.json for latest_job_id
-    project_json = os.path.join(base_dir, project_id, 'project.json')
-    if os.path.exists(project_json):
-        try:
-            with open(project_json, 'r') as f:
-                pdata = json.load(f)
-                latest_jid = pdata.get('latest_job_id')
-                if latest_jid:
-                    p = os.path.join(base_dir, project_id, 'runs', latest_jid, 'final', 'synthetic_dataset.csv')
-                    if os.path.exists(p):
-                        m = os.path.join(base_dir, project_id, 'runs', latest_jid, 'metadata.json')
-                        return p, (m if os.path.exists(m) else None)
-        except Exception:
-            pass
-
-    # 3. Check project final/ directory
-    for fname in ['synthetic_dataset.csv', 'geneda_synthetic_dataset.csv', 'final_synthetic_dataset.csv']:
-        p = os.path.join(base_dir, project_id, 'final', fname)
-        if os.path.exists(p):
-            return p, None
-
-    # 4. Search all runs in project directory sorted by mtime
-    runs_dir = os.path.join(base_dir, project_id, 'runs')
-    if os.path.exists(runs_dir):
-        run_candidates = []
-        for r in os.listdir(runs_dir):
-            p = os.path.join(runs_dir, r, 'final', 'synthetic_dataset.csv')
-            if os.path.exists(p):
-                run_candidates.append((os.path.getmtime(p), p, os.path.join(runs_dir, r, 'metadata.json')))
-        if run_candidates:
-            run_candidates.sort(key=lambda x: x[0], reverse=True)
-            best = run_candidates[0]
-            return best[1], (best[2] if os.path.exists(best[2]) else None)
-
-    return None, None
+    """Helper to locate the final synthetic CSV and its metadata using the shared resolver."""
+    from services.project_service import resolve_project_dataset
+    p, m, _ = resolve_project_dataset(base_dir, project_id, job_id=job_id)
+    return p, m
 
 @project_bp.route('/<project_id>/final', methods=['GET'])
 def get_final_project_data(project_id):
@@ -154,9 +115,14 @@ def get_final_project_data(project_id):
     val_report = run_md.get('validation_report') or best_version.get("quality", {})
     priv_report = run_md.get('privacy_report') or best_version.get("privacy", {})
     
+    from utils.hash_utils import compute_file_hash
+    dataset_hash = run_md.get('dataset_hash') or md.get('dataset_hash') or compute_file_hash(final_csv_path)
+
     return jsonify(sanitize_floats({
         "success": True,
         "project_id": project_id,
+        "job_id": job_id or md.get("latest_job_id"),
+        "dataset_hash": dataset_hash,
         "status": md.get("state", "COMPLETED"),
         "release_eligible": priv_report.get("exact_overlap_rate", 0.0) == 0.0,
         "dataset": {

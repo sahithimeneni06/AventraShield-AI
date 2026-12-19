@@ -45,6 +45,42 @@ def extract_json_object(text: str) -> dict:
         except json.JSONDecodeError:
             return {}
 
+def repair_truncated_json(text: str) -> dict:
+    """Attempts to repair a truncated JSON string by trimming trailing incomplete tokens and balancing braces."""
+    if not text:
+        return {}
+    trimmed = text.strip()
+    
+    for _ in range(60):
+        if not trimmed:
+            break
+        open_cur = trimmed.count('{') - trimmed.count('}')
+        open_sq = trimmed.count('[') - trimmed.count(']')
+        open_quotes = trimmed.count('"') % 2
+        
+        candidate = trimmed
+        if open_quotes != 0:
+            candidate += '"'
+        if open_sq > 0:
+            candidate += ']' * open_sq
+        if open_cur > 0:
+            candidate += '}' * open_cur
+            
+        try:
+            res = json.loads(candidate)
+            if isinstance(res, dict) and "columns" in res and isinstance(res["columns"], list):
+                return res
+        except json.JSONDecodeError:
+            pass
+            
+        last_comma = max(trimmed.rfind(','), trimmed.rfind('\n'))
+        if last_comma > 0:
+            trimmed = trimmed[:last_comma].rstrip()
+        else:
+            break
+            
+    return {}
+
 def extract_planner_json(raw_output: str) -> dict:
     if not raw_output or not raw_output.strip():
         raise PlannerEmptyOutputError("Planner returned empty output.")
@@ -66,16 +102,24 @@ def extract_planner_json(raw_output: str) -> dict:
         parsed = json.loads(text)
         return parsed
     except json.JSONDecodeError as e:
+        # First try raw decode fallback
+        try:
+            parsed, _ = json.JSONDecoder().raw_decode(text)
+            if isinstance(parsed, dict) and "columns" in parsed:
+                return parsed
+        except json.JSONDecodeError:
+            pass
+
+        # Try repairing truncated JSON
+        repaired = repair_truncated_json(text)
+        if repaired and isinstance(repaired, dict) and "columns" in repaired and len(repaired["columns"]) > 0:
+            return repaired
+        
         # Check for truncation mid-object or mid-array
         if text.count('{') > text.count('}') or text.count('[') > text.count(']'):
             raise PlannerJsonTruncatedError(f"JSON appears truncated: {e}")
         
-        # Try raw decode as fallback
-        try:
-            parsed, _ = json.JSONDecoder().raw_decode(text)
-            return parsed
-        except json.JSONDecodeError:
-            raise PlannerJsonParseError(f"Failed to parse JSON: {e}")
+        raise PlannerJsonParseError(f"Failed to parse JSON: {e}")
 
 def validate_planner_json(parsed: dict) -> PlannerSpecification:
     # NORMALIZATION

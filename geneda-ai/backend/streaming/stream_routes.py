@@ -1,6 +1,6 @@
 """
 Aventra Shield / GenEDA — Synthetic Stream REST & SSE API Routes
-Provides endpoints for starting, pausing, resuming, stopping, and consuming real-time synthetic event streams.
+Provides endpoints for starting, stopping, pause/resume, and consuming real-time synthetic event streams with Aventra Shield detection.
 """
 
 from flask import Blueprint, request, jsonify, Response
@@ -10,7 +10,7 @@ import queue
 import logging
 from typing import Generator
 
-from .stream_models import StreamConfig, ReplayMode, BackpressurePolicy, StreamStatus
+from .stream_models import StreamConfig, StreamStatus
 from .stream_engine import StreamEngine
 
 stream_bp = Blueprint('stream_bp', __name__)
@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 
 @stream_bp.route('/start', methods=['POST'])
 def start_stream():
-    """Initializes and starts playback of a synthetic event stream."""
+    """Initializes and starts real-time streaming of a banking dataset."""
     try:
         data = request.json or {}
         dataset_id = data.get('dataset_id')
@@ -32,36 +32,18 @@ def start_stream():
                 }
             }), 400
 
-        # Parse StreamConfig
-        mode_str = data.get('mode', 'fixed_rate')
-        try:
-            mode = ReplayMode(mode_str)
-        except ValueError:
-            mode = ReplayMode.FIXED_RATE
-            
-        policy_str = data.get('backpressure_policy', 'block')
-        try:
-            policy = BackpressurePolicy(policy_str)
-        except ValueError:
-            policy = BackpressurePolicy.BLOCK
+        eps = float(data.get('events_per_second', 10.0))
+        seed = data.get('seed')
 
         config = StreamConfig(
-            mode=mode,
-            events_per_second=float(data.get('events_per_second', 100.0)),
-            speed_multiplier=float(data.get('speed_multiplier', 1.0)),
-            jitter_ms=float(data.get('jitter_ms', 0.0)),
-            max_batch_size=int(data.get('max_batch_size', 50)),
+            events_per_second=eps,
+            realtime=bool(data.get('realtime', True)),
+            seed=seed,
+            max_queue_size=int(data.get('max_queue_size', 1000)),
             allow_out_of_order=bool(data.get('allow_out_of_order', False)),
             out_of_order_probability=float(data.get('out_of_order_probability', 0.0)),
-            duplicate_probability=float(data.get('duplicate_probability', 0.0)),
             late_event_probability=float(data.get('late_event_probability', 0.0)),
-            late_event_delay_seconds=float(data.get('late_event_delay_seconds', 5.0)),
-            burst_probability=float(data.get('burst_probability', 0.0)),
-            burst_multiplier=float(data.get('burst_multiplier', 3.0)),
-            seed=data.get('seed'),
-            realtime=bool(data.get('realtime', True)),
-            max_queue_size=int(data.get('max_queue_size', 5000)),
-            backpressure_policy=policy,
+            duplicate_probability=float(data.get('duplicate_probability', 0.0)),
             model_endpoint=data.get('model_endpoint')
         )
 
@@ -72,7 +54,7 @@ def start_stream():
             generation_id=generation_id
         )
         
-        # Start immediately
+        # Start playback
         metrics = StreamEngine.start_stream(stream_id)
 
         return jsonify({
@@ -142,7 +124,7 @@ def resume_stream(stream_id: str):
 
 @stream_bp.route('/<stream_id>/metrics', methods=['GET'])
 def get_stream_metrics(stream_id: str):
-    """Fetches real-time measured metrics for the designated stream."""
+    """Fetches real-time status and detection metrics for the designated stream."""
     try:
         metrics = StreamEngine.get_metrics(stream_id)
         return jsonify({
@@ -175,8 +157,7 @@ def get_stream_lineage(stream_id: str):
 @stream_bp.route('/<stream_id>/events', methods=['GET'])
 def stream_events_sse(stream_id: str):
     """
-    Server-Sent Events (SSE) transport endpoint for streaming SyntheticEvents in real-time.
-    Clients receive each SyntheticEvent as a JSON payload over HTTP text/event-stream.
+    Server-Sent Events (SSE) transport endpoint streaming transactions with Aventra Shield detection in real time.
     """
     try:
         engine = StreamEngine.get_stream(stream_id)
@@ -184,8 +165,7 @@ def stream_events_sse(stream_id: str):
         return jsonify({"error": f"Stream '{stream_id}' not found"}), 404
 
     def sse_event_generator() -> Generator[str, None, None]:
-        # Bounded consumer queue
-        client_queue = queue.Queue(maxsize=100)
+        client_queue = queue.Queue(maxsize=200)
 
         def subscriber(ev):
             try:
@@ -198,21 +178,20 @@ def stream_events_sse(stream_id: str):
         while engine.status in [StreamStatus.RUNNING, StreamStatus.PAUSED, StreamStatus.STARTING]:
             try:
                 ev = client_queue.get(timeout=1.0)
-                engine.events_consumed += 1
+                engine.metrics.events_consumed += 1
                 yield f"data: {json.dumps(ev.model_dump())}\n\n"
             except queue.Empty:
-                # Send heartbeat
                 yield f": heartbeat\n\n"
 
-        # Drain any remaining events in queue
+        # Drain remaining events
         while not client_queue.empty():
             try:
                 ev = client_queue.get_nowait()
-                engine.events_consumed += 1
+                engine.metrics.events_consumed += 1
                 yield f"data: {json.dumps(ev.model_dump())}\n\n"
             except queue.Empty:
                 break
-                
+
         yield f"event: complete\ndata: {json.dumps(engine.get_metrics().model_dump())}\n\n"
 
     return Response(sse_event_generator(), mimetype='text/event-stream', headers={

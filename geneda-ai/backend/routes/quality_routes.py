@@ -1,4 +1,4 @@
-from flask import Blueprint, jsonify
+from flask import Blueprint, jsonify, request
 from services.quality_service import start_quality_validation, get_quality_report
 
 quality_bp = Blueprint('quality_bp', __name__)
@@ -6,11 +6,13 @@ quality_bp = Blueprint('quality_bp', __name__)
 @quality_bp.route('/<project_id>/quality', methods=['POST'])
 def trigger_quality(project_id):
     try:
-        job_id = start_quality_validation(project_id)
+        body = request.get_json(silent=True) or {}
+        job_id = body.get('job_id') or request.args.get('job_id')
+        val_job_id = start_quality_validation(project_id, target_job_id=job_id)
         return jsonify({
             "success": True,
             "data": {
-                "job_id": job_id
+                "job_id": val_job_id
             }
         }), 202
     except Exception as e:

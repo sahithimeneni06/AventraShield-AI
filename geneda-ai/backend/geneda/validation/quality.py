@@ -100,3 +100,75 @@ def evaluate_quality(real_df, synth_df):
         "column_scores": scores,
         "pair_scores": pair_scores
     }
+
+
+def evaluate_synthetic_quality(synth_df):
+    """
+    Evaluates quality directly on the generated synthetic dataset
+    when no real reference dataset exists (e.g. Text-to-Synthetic).
+    """
+    total_rows = len(synth_df)
+    total_cols = len(synth_df.columns)
+    if total_rows == 0 or total_cols == 0:
+        return {
+            "overall_score": 0.0,
+            "marginal_score": 0.0,
+            "relationship_score": 0.0,
+            "structural_score": 0.0,
+            "completeness_score": 0.0,
+            "duplicate_score": 0.0,
+            "column_scores": [],
+            "pair_scores": {},
+            "details": ["Generated dataset is empty."]
+        }
+
+    completeness_score = float(1.0 - synth_df.isna().mean().mean())
+    duplicate_rows = int(synth_df.duplicated().sum())
+    duplicate_score = float(1.0 - (duplicate_rows / total_rows))
+
+    # Diversity / non-constant column score (excluding ID columns)
+    col_scores = []
+    for col in synth_df.columns:
+        if 'id' in col.lower():
+            continue
+        non_null = synth_df[col].dropna()
+        if non_null.empty:
+            col_scores.append(0.0)
+            continue
+        col_completeness = float(len(non_null) / total_rows)
+        has_variety = 1.0 if non_null.nunique() > 1 or total_rows == 1 else 0.5
+        col_scores.append(float(np.clip(col_completeness * has_variety, 0.0, 1.0)))
+
+    marginal_score = float(np.mean(col_scores)) if col_scores else completeness_score
+
+    # Structural check: ID uniqueness
+    structural_score = 1.0
+    id_issues = []
+    for col in synth_df.columns:
+        if 'id' in col.lower():
+            if not synth_df[col].is_unique:
+                dup_ids = int(synth_df[col].duplicated().sum())
+                id_issues.append(f"{col} has {dup_ids} duplicate IDs")
+                structural_score = 0.0
+
+    relationship_score = duplicate_score
+    overall_score = float(np.clip((0.5 * completeness_score) + (0.3 * marginal_score) + (0.2 * duplicate_score), 0.0, 1.0))
+
+    details = [
+        f"Validated directly on generated dataset ({total_rows} rows, {total_cols} columns; no real reference dataset).",
+        f"Completeness: {completeness_score * 100:.1f}%, Unique rows: {duplicate_score * 100:.1f}%."
+    ]
+    if id_issues:
+        details.extend(id_issues)
+
+    return {
+        "overall_score": overall_score,
+        "marginal_score": marginal_score,
+        "relationship_score": relationship_score,
+        "structural_score": structural_score,
+        "completeness_score": completeness_score,
+        "duplicate_score": duplicate_score,
+        "column_scores": col_scores,
+        "pair_scores": {},
+        "details": details
+    }

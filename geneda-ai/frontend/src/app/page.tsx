@@ -8,7 +8,7 @@ export default function Dashboard() {
   
   const handleCreateProject = () => {
     localStorage.removeItem('geneda_project_id')
-    router.push('/upload')
+    router.push('/generation')
   }
   
   return (

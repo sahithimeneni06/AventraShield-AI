@@ -13,9 +13,9 @@ export default function UploadPage() {
   const [success, setSuccess] = useState<any>(null)
 
   useEffect(() => {
-    // Clear stale project ID when starting a new project
     localStorage.removeItem('geneda_project_id')
-  }, [])
+    router.replace('/generation')
+  }, [router])
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {

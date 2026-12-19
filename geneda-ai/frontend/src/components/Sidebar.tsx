@@ -5,11 +5,7 @@ import { usePathname } from 'next/navigation'
 import { 
   LayoutDashboard, 
   FolderGit2,
-  Database,
   Cpu, 
-  ShieldCheck, 
-  Activity,
-  RefreshCw, 
   Download,
   Radio
 } from 'lucide-react'
@@ -17,11 +13,8 @@ import {
 const navItems = [
   { name: 'Overview', href: '/', icon: LayoutDashboard },
   { name: 'Projects', href: '/projects', icon: FolderGit2 },
-  { name: 'Data Workspace', href: '/workspace', icon: Database },
   { name: 'Generate', href: '/generation', icon: Cpu },
   { name: 'Synthetic Stream', href: '/stream', icon: Radio },
-  { name: 'Validation', href: '/validation', icon: ShieldCheck },
-  { name: 'Refinement', href: '/refinement', icon: RefreshCw },
   { name: 'Release', href: '/release', icon: Download },
 ]
 
@@ -48,7 +41,7 @@ export function Sidebar() {
       
       <nav className="flex-1 px-4 space-y-1">
         {navItems.map((item) => {
-          const isActive = pathname === item.href || (pathname === '/upload' && item.href === '/projects')
+          const isActive = pathname === item.href
           const Icon = item.icon
           
           return (

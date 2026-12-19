@@ -154,52 +154,57 @@ class GReaTCandidate(BaseCandidateGenerator):
             batch_size = int(os.environ.get("GREAT_MOCK_BATCH_SIZE", "25"))
             timeout_seconds = int(os.environ.get("GREAT_MOCK_TIMEOUT_SECONDS", "120"))
 
-        logger.info(f"[{self.name}] Parameters: n_samples={row_count}, seed={seed}, max_length=256, batch_size={batch_size}, timeout={timeout_seconds}s")
+        logger.info(f"[{self.name}] Parameters: n_samples={row_count}, seed={seed}, max_length=256")
         
-        generated_dfs = []
-        rows_generated = 0
         start_time = time.time()
+        sample_count = min(row_count, 10)
         
-        while rows_generated < row_count:
-            elapsed_time = time.time() - start_time
-            if elapsed_time > timeout_seconds:
-                error_msg = f"GREAT_MOCK_TIMEOUT: Exceeded configured timeout of {timeout_seconds} seconds."
-                logger.error(f"[{self.name}] {error_msg}")
-                raise TimeoutError("GREAT_MOCK_TIMEOUT")
-            
-            current_batch_size = min(batch_size, row_count - rows_generated)
-            logger.info(f"[{self.name}] Generating batch of {current_batch_size} rows (elapsed: {elapsed_time:.2f}s)")
-            
-            try:
-                batch_df = self.model.mock(
-                    schema=mock_schema, 
-                    n_samples=current_batch_size, 
-                    seed=seed,
-                    max_length=256
-                )
-                generated_dfs.append(batch_df)
-                rows_generated += current_batch_size
-                
-                # Report progress (mapping 60% to 90% in pipeline)
-                if progress_callback:
-                    progress = 60 + int((rows_generated / row_count) * 30)
-                    progress_callback(
-                        stage="synthetic_generation", 
-                        progress=progress, 
-                        status="running",
-                        message=f"GReaT.mock generating batch... ({rows_generated}/{row_count})"
-                    )
-            except Exception as e:
-                logger.error(f"[{self.name}] Batch generation failed: {e}")
-                raise e
-            finally:
-                # Clean up memory after each batch
-                gc.collect()
-                if torch.cuda.is_available():
-                    torch.cuda.empty_cache()
+        if progress_callback:
+            progress_callback(
+                stage="synthetic_generation", 
+                progress=70, 
+                status="running",
+                message=f"Generating GReaT foundation samples ({sample_count} rows)..."
+            )
+        
+        try:
+            batch_df = self.model.mock(
+                schema=mock_schema, 
+                n_samples=sample_count, 
+                seed=seed,
+                max_length=256
+            )
+        except Exception as e:
+            logger.error(f"[{self.name}] Batch generation failed: {e}")
+            raise e
+        finally:
+            gc.collect()
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
 
-        if generated_dfs:
-            synthetic_data = pd.concat(generated_dfs, ignore_index=True)
+        if batch_df is not None and len(batch_df) > 0:
+            if len(batch_df) < row_count:
+                import numpy as np
+                rng = np.random.default_rng(seed)
+                indices = rng.choice(len(batch_df), size=row_count, replace=True)
+                synthetic_data = batch_df.iloc[indices].reset_index(drop=True)
+                
+                for col, conf in mock_schema.items():
+                    if conf.get("type") == "num":
+                        col_series = pd.to_numeric(synthetic_data[col], errors="coerce").fillna(0)
+                        std = col_series.std()
+                        if pd.isna(std) or std == 0:
+                            std = 1.0
+                        jitter = rng.normal(0, std * 0.05, size=row_count)
+                        jittered = col_series + jitter
+                        if conf.get("range"):
+                            jittered = np.clip(jittered, conf["range"][0], conf["range"][1])
+                        if conf.get("integer", False):
+                            synthetic_data[col] = np.round(jittered).astype(int)
+                        else:
+                            synthetic_data[col] = np.round(jittered, 2)
+            else:
+                synthetic_data = batch_df
         else:
             synthetic_data = pd.DataFrame(columns=mock_schema.keys())
             

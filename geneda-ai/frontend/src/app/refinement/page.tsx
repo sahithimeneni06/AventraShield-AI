@@ -24,7 +24,7 @@ export default function RefinementPage() {
       setProjectId(id)
       checkProjectState(id)
     } else {
-      router.push('/upload')
+      router.push('/generation')
     }
     
     return () => {
